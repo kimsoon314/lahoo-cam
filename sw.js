@@ -1,5 +1,5 @@
 /* 라후캠 (LahooCam) service worker — 오프라인에서도 바로 켜지는 카메라 */
-const CACHE = 'lahoocam-v1';
+const CACHE = 'lahoocam-v2';
 
 const ASSETS = [
   './',
@@ -22,7 +22,16 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE)
-      .then((cache) => cache.addAll(ASSETS))
+      // HTTP 캐시의 옛 사본이 아니라 네트워크에서 새 버전을 받아 캐시한다
+      .then((cache) =>
+        Promise.all(
+          ASSETS.map((url) =>
+            fetch(new Request(url, { cache: 'reload' }))
+              .then((res) => (res && res.ok ? cache.put(url, res) : undefined))
+              .catch(() => undefined)
+          )
+        )
+      )
       .then(() => self.skipWaiting())
   );
 });
@@ -42,7 +51,29 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // stale-while-revalidate: 캐시로 바로 응답하고 뒤에서 최신본으로 갱신
+  const isHTML = req.mode === 'navigate' || (req.headers.get('accept') || '').indexOf('text/html') !== -1;
+
+  // 문서(HTML)는 네트워크 우선 — 새 버전을 올린 뒤 새로고침하면 바로 새 버전이 적용된다
+  if (isHTML) {
+    event.respondWith(
+      fetch(req)
+        .then((res) => {
+          if (res && res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE).then((cache) => cache.put(req, copy));
+          }
+          return res;
+        })
+        .catch(async () => {
+          const cache = await caches.open(CACHE);
+          const cached = (await cache.match(req, { ignoreSearch: true })) || (await cache.match('./index.html'));
+          return cached || new Response('Offline', { status: 503, statusText: 'Offline' });
+        })
+    );
+    return;
+  }
+
+  // 나머지 정적 파일은 stale-while-revalidate: 캐시로 바로 응답하고 뒤에서 최신본으로 갱신
   event.respondWith(
     caches.open(CACHE).then(async (cache) => {
       const cached = await cache.match(req, { ignoreSearch: true });

@@ -128,6 +128,7 @@ button {
   overflow: hidden;
   background: var(--frame-bg);
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 14px 40px rgba(0, 0, 0, 0.45);
+  touch-action: none;
 }
 
 .frame video,
@@ -139,12 +140,12 @@ button {
   display: block;
 }
 
-.frame video { object-fit: cover; background: #000; }
+.frame video { object-fit: cover; background: #000; transform: scale(var(--video-zoom, 1)); }
 .frame canvas { background: transparent; }
 body[data-mode="camera"] .frame.no-gl canvas { display: none; }
 body[data-mode="gallery"] .frame video { visibility: hidden; }
 .frame.mirror canvas { transform: scaleX(-1); }
-.frame.mirror video { transform: scaleX(-1); }
+.frame.mirror video { transform: scaleX(-1) scale(var(--video-zoom, 1)); }
 
 .frame-badge {
   position: absolute;
@@ -165,6 +166,68 @@ body[data-mode="gallery"] .frame video { visibility: hidden; }
   overflow: hidden;
   text-overflow: ellipsis;
   pointer-events: none;
+}
+
+/* ---------- zoom ---------- */
+
+.zoom-badge {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 3;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(10, 10, 12, 0.52);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+  pointer-events: none;
+}
+
+.zoom-badge[hidden] { display: none; }
+
+.zoom-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(10, 10, 12, 0.52);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 4px 14px rgba(0, 0, 0, 0.32);
+  touch-action: manipulation;
+}
+
+.zoom-btn {
+  min-width: 46px;
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.82);
+  font-size: 12.5px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+  transition: background 0.16s ease, color 0.16s ease, transform 0.1s ease;
+}
+
+.zoom-btn:active { transform: scale(0.95); }
+
+.zoom-btn[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--accent-ink);
 }
 
 .flash {

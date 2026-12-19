@@ -14,7 +14,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
-  <link rel="stylesheet" href="./app.css">
+  <link rel="stylesheet" href="./app.css?v=2">
 </head>
 <body data-mode="camera">
   <div id="app">
@@ -57,7 +57,9 @@
         <video id="video" playsinline autoplay muted></video>
         <canvas id="view" aria-label="카메라 미리보기"></canvas>
         <div class="frame-badge" id="badge" hidden>원본</div>
+        <div class="zoom-badge camera-only" id="zoom-badge" aria-hidden="true" hidden></div>
         <div class="flash" id="flash" aria-hidden="true"></div>
+        <div class="zoom-bar camera-only" id="zoom-bar" role="group" aria-label="줌 배율"></div>
         <div class="overlay" id="cam-error" hidden>
           <div class="overlay-card">
             <div class="overlay-icon" aria-hidden="true">
@@ -136,6 +138,6 @@
     </div>
   </div>
 
-  <script src="./app.js"></script>
+  <script src="./app.js?v=2"></script>
 </body>
 </html>
