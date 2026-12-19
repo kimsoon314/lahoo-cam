@@ -1,5 +1,5 @@
 /* 라후캠 (LahooCam) service worker — 오프라인에서도 바로 켜지는 카메라 */
-const CACHE = 'lahoocam-v2';
+const CACHE = 'lahoocam-v3';
 
 const ASSETS = [
   './',

@@ -28,11 +28,10 @@
   const JPEG_QUALITY = 0.95;
   const FILE_PREFIX = 'lahoocam_';
 
-  // 줌: 버튼 배율과 핀치 범위 (기기 하드웨어 줌이 더 넓으면 그 최대치까지 허용)
+  // 줌: 100% WebGL 디지털 줌(coverMapping 크롭)으로만 동작. 카메라 스트림은 건드리지 않는다
   const ZOOM_LEVELS = [1, 2, 3];
   const MIN_ZOOM = 1;
   const BASE_MAX_ZOOM = 4;
-  const HW_ZOOM_THROTTLE_MS = 80;
 
   const $ = (id) => document.getElementById(id);
 
@@ -78,9 +77,7 @@
     filterId: 'none',
     intensity: 30,       // %
     ratioIdx: 0,         // 4:5
-    zoom: 1,             // 목표 배율 (1x 기준)
-    hwZoom: 1,           // 실제 적용된 하드웨어 배율 (1x 기준)
-    hwZoomCap: null,     // { min, max, step, base, ratioMax } | null
+    zoom: 1,             // 배율 (1x 기준) — 그대로 WebGL 디지털 줌 크롭에 쓰인다
     mode: 'camera',      // 'camera' | 'gallery'
     facing: 'environment',
     stream: null,
@@ -102,10 +99,6 @@
   let wakeLock = null;
   let toastTimer = 0;
   let pinch = null;
-  let hwZoomTimer = 0;
-  let hwZoomPending = null;
-  let hwZoomInFlight = false;
-  let hwZoomLastAt = 0;
 
   /* ------------------------------------------------------------------ *
    *  WebGL renderer
@@ -317,143 +310,25 @@ void main() {
   }
 
   /* ------------------------------------------------------------------ *
-   *  zoom — 하드웨어 줌 우선 + 모자라면 WebGL 디지털 줌(coverMapping)으로 보충
+   *  zoom — 100% WebGL 디지털 줌 (coverMapping 크롭)
+   *  카메라 하드웨어 줌(applyConstraints)은 쓰지 않는다. 기기에 따라 줌 제약을
+   *  걸면 카메라 파이프라인이 버벅이고 보고값과 실제 반영 사이에 시차가 생겨
+   *  화면이 끊기기 때문이다. 모든 배율은 WebGL 크롭으로만 즉시 적용된다.
    * ------------------------------------------------------------------ */
 
-  function currentVideoTrack() {
-    if (!state.stream) return null;
-    const tracks = state.stream.getVideoTracks ? state.stream.getVideoTracks() : [];
-    return tracks && tracks[0] ? tracks[0] : null;
-  }
-
-  // getCapabilities().zoom → 1x 기준 배율 범위로 환산
-  function readZoomCapability(track) {
-    if (!track || typeof track.getCapabilities !== 'function') return null;
-    try {
-      const caps = track.getCapabilities();
-      const z = caps && caps.zoom;
-      if (!z || typeof z.min !== 'number' || typeof z.max !== 'number') return null;
-      if (!(z.max > z.min)) return null;
-      // 보통 1~N 배율이지만, 100~800처럼 큰 단위로 보고하는 기기도 있어 min을 1x로 환산
-      const base = z.min > 1 ? z.min : 1;
-      const ratioMax = z.max / base;
-      if (!(ratioMax > 1.01)) return null;
-      return {
-        min: z.min,
-        max: z.max,
-        step: typeof z.step === 'number' && z.step > 0 ? z.step : 0,
-        base,
-        ratioMax,
-      };
-    } catch (e) {
-      return null;
-    }
-  }
-
   function getMaxZoom() {
-    const hwMax = state.hwZoomCap ? state.hwZoomCap.ratioMax : 1;
-    return Math.max(BASE_MAX_ZOOM, hwMax);
+    return BASE_MAX_ZOOM;
   }
 
-  // 화면에 보여야 하는 전체 배율 = 적용된 하드웨어 배율 × 디지털 배율.
-  // 하드웨어가 이미 확대해 준 만큼은 디지털 크롭에서 빼야 이중 줌이 되지 않는다.
+  // 화면에 보여야 하는 전체 배율 = 디지털 배율. 하드웨어 줌이 없으므로 항상 목표 배율 그대로다.
   function getDigitalZoom() {
-    const hw = state.hwZoom > 0 ? state.hwZoom : 1;
-    return Math.max(1, state.zoom / hw);
-  }
-
-  // 목표 배율 → 하드웨어 줌 값 (스텝 아래로 내림: 요청 배율을 넘겨 과확대되지 않게)
-  function hwRatioFor(target) {
-    const cap = state.hwZoomCap;
-    if (!cap) return 1;
-    const r = Math.max(1, Math.min(target, cap.ratioMax));
-    let value = cap.base * r;
-    if (cap.step > 0) {
-      value = cap.min + Math.floor((value - cap.min) / cap.step + 1e-6) * cap.step;
-    }
-    value = Math.max(cap.min, Math.min(cap.max, value));
-    return value / cap.base;
-  }
-
-  function requestHardwareZoom(target, opts) {
-    const track = currentVideoTrack();
-    if (!track || !state.hwZoomCap) return;
-    hwZoomPending = hwRatioFor(target);
-    const immediate = !!(opts && opts.immediate);
-    if (immediate) {
-      clearTimeout(hwZoomTimer);
-      hwZoomTimer = 0;
-      flushHardwareZoom(track);
-      return;
-    }
-    if (hwZoomTimer) return; // 이미 예약됨 — 최신 값은 다음 flush 때 반영
-    const wait = Math.max(0, HW_ZOOM_THROTTLE_MS - (performance.now() - hwZoomLastAt));
-    hwZoomTimer = setTimeout(() => {
-      hwZoomTimer = 0;
-      flushHardwareZoom(currentVideoTrack());
-    }, wait);
-  }
-
-  function flushHardwareZoom(track) {
-    if (!track || !state.hwZoomCap || hwZoomPending == null) return;
-    if (hwZoomInFlight) return; // 진행 중인 요청이 끝나면 최신 값으로 다시 flush
-    const cap = state.hwZoomCap;
-    const ratio = hwZoomPending;
-    hwZoomPending = null;
-    const value = Math.max(cap.min, Math.min(cap.max, cap.base * ratio));
-    const streamAtCall = state.stream;
-    hwZoomInFlight = true;
-    hwZoomLastAt = performance.now();
-    try {
-      track
-        .applyConstraints({ advanced: [{ zoom: value }] })
-        .then(() => {
-          if (state.stream !== streamAtCall) return;
-          let applied = ratio;
-          try {
-            const settings = track.getSettings ? track.getSettings() : null;
-            if (settings && typeof settings.zoom === 'number' && isFinite(settings.zoom)) {
-              applied = settings.zoom / cap.base;
-            }
-          } catch (e) {
-            /* 설정을 못 읽으면 요청한 값을 그대로 신뢰 */
-          }
-          state.hwZoom = Math.max(1, Math.min(cap.ratioMax, applied));
-          updateZoomUI();
-        })
-        .catch(() => {
-          // 이 트랙에서 하드웨어 줌을 쓸 수 없으면 디지털 줌만으로 동작
-          if (state.stream === streamAtCall) disableHardwareZoom();
-        })
-        .finally(() => {
-          hwZoomInFlight = false;
-          if (hwZoomPending != null) {
-            // 카메라가 바뀌었을 수 있으니 현재 트랙 기준으로 최신 요청을 반영
-            flushHardwareZoom(currentVideoTrack());
-          }
-        });
-    } catch (e) {
-      hwZoomInFlight = false;
-      disableHardwareZoom();
-    }
-  }
-
-  function disableHardwareZoom() {
-    state.hwZoomCap = null;
-    state.hwZoom = 1;
-    hwZoomPending = null;
-    updateZoomUI();
+    return Math.max(MIN_ZOOM, state.zoom);
   }
 
   function resetZoom() {
-    clearTimeout(hwZoomTimer);
-    hwZoomTimer = 0;
-    hwZoomPending = null;
     pinch = null;
     els.frame.classList.remove('pinching');
     state.zoom = MIN_ZOOM;
-    state.hwZoom = 1;
-    state.hwZoomCap = null;
     updateZoomUI();
   }
 
@@ -480,12 +355,11 @@ void main() {
     els.frame.style.setProperty('--video-zoom', getDigitalZoom().toFixed(4));
   }
 
-  function setZoom(target, opts) {
+  function setZoom(target) {
     const max = getMaxZoom();
     const raw = Number(target);
     const clamped = Math.max(MIN_ZOOM, Math.min(max, isFinite(raw) ? raw : MIN_ZOOM));
     state.zoom = Math.round(clamped * 100) / 100;
-    if (state.hwZoomCap) requestHardwareZoom(state.zoom, opts);
     updateZoomUI();
   }
 
@@ -547,12 +421,6 @@ void main() {
     if (e.touches.length < 2) {
       pinch = null;
       els.frame.classList.remove('pinching');
-      if (state.hwZoomCap) {
-        // 제스처가 끝나면 마지막 배율을 바로 반영
-        clearTimeout(hwZoomTimer);
-        hwZoomTimer = 0;
-        flushHardwareZoom(currentVideoTrack());
-      }
     }
   }
 
@@ -783,15 +651,7 @@ void main() {
     }
     els.frame.classList.toggle('mirror', state.facing === 'user');
 
-    // 하드웨어 줌 지원 여부 확인 — 새 트랙은 1x 로 맞춰 둔다
-    state.hwZoomCap = readZoomCapability(track);
-    state.hwZoom = 1;
-    if (state.hwZoomCap) {
-      if (typeof settings.zoom === 'number' && isFinite(settings.zoom)) {
-        state.hwZoom = Math.max(1, Math.min(state.hwZoomCap.ratioMax, settings.zoom / state.hwZoomCap.base));
-      }
-      requestHardwareZoom(MIN_ZOOM, { immediate: true });
-    }
+    // 줌은 100% WebGL 디지털 줌 — 카메라 스트림/하드웨어 줌 제약은 건드리지 않는다
     updateZoomUI();
 
     const video = els.video;
@@ -979,12 +839,11 @@ void main() {
     els.btnShutter.disabled = true;
     try {
       const ratio = RATIOS[state.ratioIdx];
-      // 하드웨어 줌이 이미 적용된 프레임이므로 남은 배율만 디지털 크롭
-      const dz = getDigitalZoom();
-      const m = coverMapping(vw, vh, ratio.w, ratio.h);
+      // 디지털 줌: cover 크롭을 배율만큼 가운데 기준으로 줄여서 그대로 저장한다
+      const m = coverMapping(vw, vh, ratio.w, ratio.h, state.zoom);
       // integer, ratio-exact crop in the camera's native resolution
-      let cw = Math.min(vw, Math.round(m.crop.w / dz));
-      let ch = Math.min(vh, Math.round(m.crop.h / dz));
+      let cw = Math.min(vw, Math.round(m.crop.w));
+      let ch = Math.min(vh, Math.round(m.crop.h));
       ch = Math.round(cw * ratio.h / ratio.w);
       if (ch > vh) {
         ch = vh;
@@ -1430,8 +1289,8 @@ void main() {
         zoom: state.zoom,
         zoomMax: getMaxZoom(),
         digitalZoom: Math.round(getDigitalZoom() * 1000) / 1000,
-        hwZoom: state.hwZoom,
-        hwZoomSupported: !!state.hwZoomCap,
+        hwZoom: 1,
+        hwZoomSupported: false,
         filters: FILTERS.map((f) => f.name),
         mode: state.mode,
         facing: state.facing,
