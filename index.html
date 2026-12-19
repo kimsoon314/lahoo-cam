@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#0b0b0d">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="네 가지 감성 색감을 실시간으로 담는 카메라 — 라후캠 (LahooCam)">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="라후캠">
+  <title>라후캠 · LahooCam</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="./app.css">
+</head>
+<body data-mode="camera">
+  <div id="app">
+
+    <header class="topbar">
+      <div class="brand" aria-label="라후캠 LahooCam">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 48 48" width="30" height="30">
+            <rect x="2" y="2" width="44" height="44" rx="13" fill="url(#bg-g)"/>
+            <path d="M17 15.5l1.9-3.2a2 2 0 011.7-1h6.8a2 2 0 011.7 1l1.9 3.2h4.5A4.5 4.5 0 0140 20v12.5a4.5 4.5 0 01-4.5 4.5h-23A4.5 4.5 0 018 32.5V20a4.5 4.5 0 014.5-4.5H17z" fill="#2b1c10"/>
+            <circle cx="24" cy="26.2" r="8.2" fill="#fff1cf"/>
+            <circle cx="24" cy="26.2" r="5.6" fill="#2b1c10"/>
+            <circle cx="21.8" cy="24" r="1.7" fill="#ffe7a6"/>
+            <circle cx="34.4" cy="20.4" r="1.5" fill="#fff1cf"/>
+            <defs>
+              <linearGradient id="bg-g" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#ffdf86"/>
+                <stop offset="1" stop-color="#f3a53a"/>
+              </linearGradient>
+            </defs>
+          </svg>
+        </span>
+        <span class="brand-text">
+          <span class="brand-name">라후캠</span>
+          <span class="brand-sub">LahooCam</span>
+        </span>
+      </div>
+      <button id="btn-album" class="pill-btn" type="button" aria-label="앨범에서 사진 불러와 색감 입히기">
+        <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
+          <path d="M4.5 5.5h15A1.5 1.5 0 0121 7v10a1.5 1.5 0 01-1.5 1.5h-15A1.5 1.5 0 013 17V7a1.5 1.5 0 011.5-1.5z" fill="none" stroke="currentColor" stroke-width="1.8"/>
+          <circle cx="8.4" cy="10" r="1.6" fill="currentColor"/>
+          <path d="M4 16.4l4.6-4.3 3.5 3.1 3.1-2.5 4.8 4.1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+        </svg>
+        <span>앨범</span>
+      </button>
+    </header>
+
+    <main class="stage" id="stage">
+      <div class="frame" id="frame">
+        <video id="video" playsinline autoplay muted></video>
+        <canvas id="view" aria-label="카메라 미리보기"></canvas>
+        <div class="frame-badge" id="badge" hidden>원본</div>
+        <div class="flash" id="flash" aria-hidden="true"></div>
+        <div class="overlay" id="cam-error" hidden>
+          <div class="overlay-card">
+            <div class="overlay-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="30" height="30">
+                <path d="M4 8.2h3l1.4-2h7.2l1.4 2h3a1.5 1.5 0 011.5 1.5V18a1.5 1.5 0 01-1.5 1.5h-16A1.5 1.5 0 012.5 18V9.7A1.5 1.5 0 014 8.2z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+                <path d="M4 4l16 16" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+              </svg>
+            </div>
+            <h2 id="err-title">카메라를 켜지 못했어요</h2>
+            <p id="err-desc">권한과 브라우저 설정을 확인해 주세요.</p>
+            <div class="overlay-actions">
+              <button id="btn-retry" class="primary-btn" type="button">다시 시도</button>
+              <button id="btn-album-2" class="ghost-btn" type="button">앨범에서 열기</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <section class="panel" aria-label="카메라 설정">
+      <div class="ratio-row" id="ratio-row" role="radiogroup" aria-label="사진 비율"></div>
+
+      <div class="chips" id="chips" role="radiogroup" aria-label="필터"></div>
+
+      <div class="intensity-row" id="intensity-row">
+        <label for="intensity">농도</label>
+        <input id="intensity" type="range" min="0" max="100" step="1" value="30" aria-label="필터 농도">
+        <output id="intensity-value" for="intensity">30%</output>
+      </div>
+
+      <div class="shoot-row camera-only">
+        <button id="btn-recent" class="recent" type="button" aria-label="최근 찍은 사진 보기">
+          <span class="recent-empty">최근</span>
+          <img id="recent-img" alt="" hidden>
+        </button>
+        <button id="btn-shutter" class="shutter" type="button" aria-label="사진 찍기">
+          <span class="shutter-core"></span>
+        </button>
+        <button id="btn-flip" class="round-btn" type="button" aria-label="전·후면 카메라 전환">
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+            <path d="M5 9.2A7.3 7.3 0 0117.6 6l1.9 1.8M19 14.8A7.3 7.3 0 016.4 18l-1.9-1.8" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M19.6 3.8v4.2h-4.2M4.4 20.2V16h4.2" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="shoot-row gallery-only">
+        <button id="btn-gallery-cancel" class="ghost-btn wide" type="button">취소</button>
+        <button id="btn-gallery-save" class="primary-btn wide" type="button">이 색감으로 저장</button>
+      </div>
+      <p class="gallery-note gallery-only">사진 전체에 선택한 색감이 적용돼요</p>
+
+      <input id="file-input" type="file" accept="image/*" hidden>
+    </section>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </div>
+
+  <div class="lightbox" id="lightbox" hidden role="dialog" aria-modal="true" aria-label="찍은 사진 보기">
+    <div class="lb-top">
+      <div class="lb-meta" id="lb-meta"></div>
+      <button id="lb-close" class="round-btn small" type="button" aria-label="닫기">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+          <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+        </svg>
+      </button>
+    </div>
+    <div class="lb-stage">
+      <button id="lb-prev" class="lb-nav" type="button" aria-label="이전 사진" hidden>‹</button>
+      <img id="lb-img" alt="찍은 사진 미리보기">
+      <button id="lb-next" class="lb-nav" type="button" aria-label="다음 사진" hidden>›</button>
+    </div>
+    <div class="lb-actions">
+      <button id="lb-save" class="primary-btn wide" type="button">저장</button>
+      <button id="lb-share" class="ghost-btn wide" type="button" hidden>공유</button>
+    </div>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
