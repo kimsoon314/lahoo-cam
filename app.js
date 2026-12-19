@@ -899,6 +899,11 @@ void main() {
     document.body.dataset.mode = 'camera';
     layout();
     startPreviewLoop();
+    if (!state.cameraReady) {
+      startCamera(state.facing);
+    } else {
+      els.camError.hidden = true;
+    }
   }
 
   async function saveGallery() {
