@@ -218,6 +218,8 @@ void main() {
     gl.uniform1i(loc.uLut, 1);
     gl.disable(gl.BLEND);
     gl.disable(gl.DEPTH_TEST);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
 
     const maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096;
     let uploadedLut = null;
